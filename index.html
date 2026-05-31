@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>股市看板</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f5f5f0;--bg2:#fff;--bg3:#f0efe8;
+  --text:#1a1a1a;--text2:#666;--text3:#999;
+  --border:rgba(0,0,0,.1);--border2:rgba(0,0,0,.18);
+  --blue:#2563eb;--blue-bg:#eff6ff;--blue-text:#1d4ed8;
+  --up:#059669;--down:#dc2626;
+  --radius:8px;--radius-lg:12px;
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#1a1a1a;--bg2:#242424;--bg3:#1e1e1e;
+  --text:#e8e8e8;--text2:#aaa;--text3:#666;
+  --border:rgba(255,255,255,.1);--border2:rgba(255,255,255,.2);
+  --blue-bg:#1e3a6e;--blue-text:#93c5fd;
+}}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+
+/* API Key Setup Banner */
+#setup-banner{background:#fef9c3;border-bottom:1px solid #fde047;padding:10px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#setup-banner.hidden{display:none}
+#setup-banner span{font-size:13px;color:#713f12}
+#setup-banner a{color:#854d0e;font-weight:500;text-decoration:underline}
+#setup-banner input{flex:1;min-width:200px;padding:5px 10px;font-size:13px;border:1px solid #fde047;border-radius:6px;background:#fffbeb;color:#1a1a1a}
+#setup-banner button{padding:5px 14px;font-size:13px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer}
+
+.header{background:var(--bg2);border-bottom:1px solid var(--border);padding:12px 20px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:50}
+.logo{font-size:17px;font-weight:600;display:flex;align-items:center;gap:8px}
+.logo-icon{width:28px;height:28px;background:var(--blue);border-radius:6px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px}
+.time{font-size:12px;color:var(--text2)}
+
+.tabs{background:var(--bg2);border-bottom:1px solid var(--border);padding:0 20px;display:flex;gap:0;overflow-x:auto}
+.tab{padding:10px 18px;font-size:13px;color:var(--text2);cursor:pointer;border:none;background:none;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--blue);border-bottom-color:var(--blue);font-weight:500}
+
+.main{padding:16px 20px;max-width:980px;margin:0 auto}
+
+.section-label{font-size:11px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;color:var(--text2);margin-bottom:10px}
+
+.search-row{display:flex;gap:8px;margin-bottom:16px}
+.search-row input{flex:1;padding:8px 12px;font-size:14px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg2);color:var(--text);outline:none}
+.search-row input:focus{border-color:var(--blue)}
+.search-row button{padding:8px 16px;font-size:13px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg2);color:var(--text);cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.search-row button:hover{background:var(--bg3)}
+
+.ticker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:16px}
+.ticker-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;cursor:pointer;transition:border-color .15s,transform .1s}
+.ticker-card:hover{border-color:var(--border2);transform:translateY(-1px)}
+.ticker-card.selected{border-color:var(--blue);border-width:1.5px}
+.ticker-card.loading{opacity:.6}
+.t-sym{font-size:11px;color:var(--text3);margin-bottom:1px}
+.t-name{font-size:12px;color:var(--text2);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-price{font-size:16px;font-weight:600;color:var(--text)}
+.t-chg{font-size:12px;margin-top:2px}
+.up{color:var(--up)}.down{color:var(--down)}
+
+.chart-area{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px}
+.chart-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;gap:10px;flex-wrap:wrap}
+.chart-title{font-size:17px;font-weight:600}
+.chart-sub{font-size:13px;color:var(--text2);margin-top:3px}
+.range-btns{display:flex;gap:4px}
+.rbtn{padding:4px 10px;font-size:12px;border:1px solid var(--border2);border-radius:6px;background:none;color:var(--text2);cursor:pointer;transition:all .15s}
+.rbtn:hover{background:var(--bg3)}
+.rbtn.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+.canvwrap{position:relative;width:100%;height:260px}
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+@media(max-width:500px){.stats-row{grid-template-columns:repeat(2,1fr)}}
+.stat{background:var(--bg3);border-radius:var(--radius);padding:8px 10px}
+.stat-label{font-size:11px;color:var(--text2);margin-bottom:2px;display:flex;align-items:center;gap:4px}
+.stat-val{font-size:14px;font-weight:600}
+.low-badge{background:#fef9c3;border:1px solid #fde047;border-radius:4px;padding:1px 5px;font-size:10px;color:#854d0e;font-weight:400}
+
+/* Loading spinner */
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--border2);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-overlay{display:flex;align-items:center;justify-content:center;height:260px;color:var(--text2);font-size:14px}
+
+/* Category */
+.cat-section{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px}
+.cat-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.cat-title{font-size:14px;font-weight:500}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.pill{padding:5px 12px;font-size:12px;border-radius:20px;border:1px solid var(--border2);color:var(--text2);cursor:pointer;background:var(--bg2);display:flex;align-items:center;gap:6px;transition:all .15s}
+.pill:hover{border-color:var(--blue)}
+.pill.active{background:var(--blue-bg);border-color:var(--blue);color:var(--blue-text)}
+.pill .del-cat{font-size:11px;opacity:.5;cursor:pointer;line-height:1}
+.pill .del-cat:hover{opacity:1;color:var(--down)}
+.stock-tags{display:flex;flex-wrap:wrap;gap:6px}
+.stag{display:flex;align-items:center;gap:6px;padding:4px 10px;font-size:12px;background:var(--bg3);border-radius:var(--radius);border:1px solid var(--border);color:var(--text);cursor:pointer}
+.stag:hover{border-color:var(--border2)}
+.stag .rx{font-size:11px;color:var(--text3);cursor:pointer}
+.stag .rx:hover{color:var(--down)}
+.add-form{display:flex;gap:6px;margin-top:10px}
+.add-form input{flex:1;padding:6px 10px;font-size:13px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg2);color:var(--text);outline:none}
+.add-form input:focus{border-color:var(--blue)}
+.btn{padding:5px 12px;font-size:12px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg2);color:var(--text);cursor:pointer}
+.btn:hover{background:var(--bg3)}
+.btn.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+.btn.primary:hover{background:#1d4ed8}
+
+.panel{display:none}.panel.active{display:block}
+
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:200;align-items:center;justify-content:center}
+.modal-bg.show{display:flex}
+.modal{background:var(--bg2);border-radius:var(--radius-lg);border:1px solid var(--border2);padding:20px;width:320px;max-width:90vw}
+.modal h3{font-size:15px;font-weight:600;margin-bottom:12px}
+.modal input{width:100%;padding:8px 10px;font-size:13px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);margin-bottom:10px;outline:none}
+.modal input:focus{border-color:var(--blue)}
+.modal-actions{display:flex;gap:6px;justify-content:flex-end}
+
+.error-msg{color:var(--down);font-size:12px;margin-top:4px}
+.api-note{font-size:11px;color:var(--text3);margin-top:8px;padding:8px;background:var(--bg3);border-radius:var(--radius);line-height:1.6}
+</style>
+</head>
+<body>
+
+<!-- API Key Setup Banner -->
+<div id="setup-banner">
+  <span>⚠️ 請先設定 Alpha Vantage API Key（免費）：
+    <a href="https://www.alphavantage.co/support/#api-key" target="_blank">點此申請</a> →
+  </span>
+  <input type="text" id="api-key-input" placeholder="貼上你的 API Key，如：ABCD1234EFGH5678">
+  <button onclick="saveApiKey()">儲存</button>
+</div>
+
+<div class="header">
+  <div class="logo">
+    <div class="logo-icon">📈</div>
+    股市看板
+  </div>
+  <div class="time" id="clockEl"></div>
+</div>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('tw')">🇹🇼 台股</button>
+  <button class="tab" onclick="switchTab('us')">🇺🇸 美股</button>
+  <button class="tab" onclick="switchTab('eu')">🇪🇺 歐股</button>
+  <button class="tab" onclick="switchTab('metal')">🥇 貴金屬</button>
+  <button class="tab" onclick="switchTab('index')">📊 指數</button>
+  <button class="tab" onclick="switchTab('cat')">📁 我的分類</button>
+</div>
+
+<div class="main">
+
+  <!-- TW -->
+  <div class="panel active" id="panel-tw">
+    <div class="section-label">台灣股市</div>
+    <div class="search-row">
+      <input id="tw-search" type="text" placeholder="輸入台股代號，如 2330.TW（需加 .TW）" onkeydown="if(event.key==='Enter')doSearch('tw')">
+      <button onclick="doSearch('tw')">🔍 查詢</button>
+    </div>
+    <div class="api-note">
+      💡 台股格式：代號後加 <strong>.TW</strong>，如 2330.TW（台積電）、2317.TW（鴻海）、2454.TW（聯發科）<br>
+      以下為預設常見台股，點擊可查看即時數據與走勢圖。
+    </div>
+    <div class="ticker-grid" id="tw-grid"></div>
+    <div id="chart-tw"></div>
+  </div>
+
+  <!-- US -->
+  <div class="panel" id="panel-us">
+    <div class="section-label">美國股市</div>
+    <div class="search-row">
+      <input id="us-search" type="text" placeholder="輸入美股代號，如 AAPL、TSLA" onkeydown="if(event.key==='Enter')doSearch('us')">
+      <button onclick="doSearch('us')">🔍 查詢</button>
+    </div>
+    <div class="ticker-grid" id="us-grid"></div>
+    <div id="chart-us"></div>
+  </div>
+
+  <!-- EU -->
+  <div class="panel" id="panel-eu">
+    <div class="section-label">歐洲股市</div>
+    <div class="search-row">
+      <input id="eu-search" type="text" placeholder="輸入歐股代號，如 SAP、ASML" onkeydown="if(event.key==='Enter')doSearch('eu')">
+      <button onclick="doSearch('eu')">🔍 查詢</button>
+    </div>
+    <div class="ticker-grid" id="eu-grid"></div>
+    <div id="chart-eu"></div>
+  </div>
+
+  <!-- Metal -->
+  <div class="panel" id="panel-metal">
+    <div class="section-label">貴金屬</div>
+    <div class="api-note">💡 貴金屬使用外匯/商品代號：黃金=XAU/USD、白銀=XAG/USD</div>
+    <div class="ticker-grid" id="metal-grid"></div>
+    <div id="chart-metal"></div>
+  </div>
+
+  <!-- Index -->
+  <div class="panel" id="panel-index">
+    <div class="section-label">全球主要指數</div>
+    <div class="api-note">💡 指數代號：^GSPC（S&P500）、^DJI（道瓊）、^IXIC（那斯達克）。台灣加權指數代號：^TWII</div>
+    <div class="ticker-grid" id="index-grid"></div>
+    <div id="chart-index"></div>
+  </div>
+
+  <!-- Category -->
+  <div class="panel" id="panel-cat">
+    <div class="cat-section">
+      <div class="cat-header">
+        <div class="cat-title">📁 自訂股票分類</div>
+        <button class="btn primary" onclick="openModal()">＋ 新增分類</button>
+      </div>
+      <div class="pills" id="cat-pills"></div>
+      <div id="cat-content">
+        <div style="color:var(--text2);font-size:13px">選擇左邊分類，或新增分類開始管理股票。</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Add Category Modal -->
+<div class="modal-bg" id="modal">
+  <div class="modal">
+    <h3>新增分類</h3>
+    <input type="text" id="new-cat-input" placeholder="分類名稱，如：航運股" onkeydown="if(event.key==='Enter')createCat()">
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">取消</button>
+      <button class="btn primary" onclick="createCat()">建立</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  CONFIG — 在這裡填入你的 API Key，或透過上方橫幅設定
+// ============================================================
+let API_KEY = localStorage.getItem('av_api_key') || 'demo';
+
+const BASE = 'https://www.alphavantage.co/query';
+
+// 預設股票清單（顯示在首頁卡片）
+const MARKETS = {
+  tw: [
+    {sym:'2330.TW',name:'台積電'},{sym:'2317.TW',name:'鴻海'},
+    {sym:'2454.TW',name:'聯發科'},{sym:'2882.TW',name:'國泰金'},
+    {sym:'2308.TW',name:'台達電'},{sym:'1301.TW',name:'台塑'},
+  ],
+  us: [
+    {sym:'AAPL',name:'Apple'},{sym:'MSFT',name:'Microsoft'},
+    {sym:'NVDA',name:'NVIDIA'},{sym:'GOOGL',name:'Alphabet'},
+    {sym:'AMZN',name:'Amazon'},{sym:'TSLA',name:'Tesla'},
+  ],
+  eu: [
+    {sym:'SAP',name:'SAP SE'},{sym:'ASML',name:'ASML'},
+    {sym:'NVO',name:'Novo Nordisk'},{sym:'SHEL',name:'Shell'},
+  ],
+  metal: [
+    {sym:'XAUUSD',name:'黃金 Gold',isFx:true},
+    {sym:'XAGUSD',name:'白銀 Silver',isFx:true},
+    {sym:'XPTUSD',name:'鉑金 Platinum',isFx:true},
+  ],
+  index: [
+    {sym:'SPY',name:'S&P 500 ETF'},{sym:'QQQ',name:'那斯達克 ETF'},
+    {sym:'DIA',name:'道瓊 ETF'},{sym:'EWJ',name:'日本 ETF'},
+    {sym:'FXI',name:'中國 ETF'},{sym:'EWG',name:'德國 ETF'},
+  ]
+};
+
+// 快取避免重複請求
+const cache = {};
+let chartInstance = null;
+let currentTab = 'tw';
+let activeCat = null;
+let categories = JSON.parse(localStorage.getItem('stockCats2') || 'null') || [
+  {name:'食品股', stocks:['1216.TW','1228.TW']},
+  {name:'航運股', stocks:['2603.TW','2609.TW']},
+  {name:'半導體', stocks:['2330.TW','2454.TW','NVDA']},
+];
+
+function saveCats(){ localStorage.setItem('stockCats2', JSON.stringify(categories)); }
+function saveApiKey(){
+  const k = document.getElementById('api-key-input').value.trim();
+  if(!k) return;
+  API_KEY = k;
+  localStorage.setItem('av_api_key', k);
+  document.getElementById('setup-banner').classList.add('hidden');
+  alert('API Key 已儲存！現在可以查詢真實股價了。');
+}
+
+// Check if API key is set
+window.addEventListener('load', () => {
+  if(API_KEY && API_KEY !== 'demo'){
+    document.getElementById('setup-banner').classList.add('hidden');
+  }
+  clock();
+  Object.keys(MARKETS).forEach(m => buildGrid(m));
+  renderCats();
+});
+
+function clock(){
+  document.getElementById('clockEl').textContent = new Date().toLocaleString('zh-TW',{hour12:false});
+  setTimeout(clock, 1000);
+}
+
+function switchTab(tab){
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    t.classList.toggle('active', ['tw','us','eu','metal','index','cat'][i] === tab);
+  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-'+tab).classList.add('active');
+  if(tab === 'cat') renderCats();
+}
+
+// ── Fetch quote (with cache) ──────────────────────────────
+async function fetchQuote(sym, isFx=false){
+  if(cache[sym]) return cache[sym];
+  try {
+    let url;
+    if(isFx){
+      const from = sym.slice(0,3), to = sym.slice(3);
+      url = `${BASE}?function=CURRENCY_EXCHANGE_RATE&from_currency=${from}&to_currency=${to}&apikey=${API_KEY}`;
+    } else {
+      url = `${BASE}?function=GLOBAL_QUOTE&symbol=${sym}&apikey=${API_KEY}`;
+    }
+    const res = await fetch(url);
+    const data = await res.json();
+    let result;
+    if(isFx){
+      const r = data['Realtime Currency Exchange Rate'];
+      if(!r) return null;
+      result = {
+        price: parseFloat(r['5. Exchange Rate']),
+        chg: 0, chgPct: 0,
+        open: parseFloat(r['8. Bid Price']||0),
+        high: 0, low: 0, vol: 0
+      };
+    } else {
+      const q = data['Global Quote'];
+      if(!q || !q['05. price']) return null;
+      result = {
+        price: parseFloat(q['05. price']),
+        chg: parseFloat(q['09. change']),
+        chgPct: parseFloat(q['10. change percent']),
+        open: parseFloat(q['02. open']),
+        high: parseFloat(q['03. high']),
+        low: parseFloat(q['04. low']),
+        vol: parseInt(q['06. volume']||0)
+      };
+    }
+    cache[sym] = result;
+    return result;
+  } catch(e){ return null; }
+}
+
+// ── Fetch daily history ───────────────────────────────────
+async function fetchHistory(sym, isFx=false){
+  const ckey = sym+'_hist';
+  if(cache[ckey]) return cache[ckey];
+  try {
+    let url;
+    if(isFx){
+      const from=sym.slice(0,3), to=sym.slice(3);
+      url=`${BASE}?function=FX_DAILY&from_symbol=${from}&to_symbol=${to}&outputsize=compact&apikey=${API_KEY}`;
+    } else {
+      url=`${BASE}?function=TIME_SERIES_DAILY&symbol=${sym}&outputsize=compact&apikey=${API_KEY}`;
+    }
+    const res = await fetch(url);
+    const data = await res.json();
+    const key = isFx ? 'Time Series FX (Daily)' : 'Time Series (Daily)';
+    const series = data[key];
+    if(!series) return null;
+    const dates = Object.keys(series).sort();
+    const prices = dates.map(d => parseFloat(series[d][isFx?'4. close':'4. close']));
+    const result = {dates, prices};
+    cache[ckey] = result;
+    return result;
+  } catch(e){ return null; }
+}
+
+// ── Build grid ────────────────────────────────────────────
+function buildGrid(market){
+  const grid = document.getElementById(market+'-grid');
+  if(!grid) return;
+  grid.innerHTML = '';
+  MARKETS[market].forEach(item => {
+    const card = document.createElement('div');
+    card.className = 'ticker-card loading';
+    card.id = 'card-'+item.sym.replace(/[^a-zA-Z0-9]/g,'_');
+    card.innerHTML = `<div class="t-sym">${item.sym}</div><div class="t-name">${item.name}</div><div class="t-price">載入中...</div>`;
+    card.onclick = () => showChart(market, item.sym, item.name, item.isFx||false);
+    grid.appendChild(card);
+    // Load price async
+    fetchQuote(item.sym, item.isFx||false).then(q => {
+      card.classList.remove('loading');
+      if(q){
+        const isUp = q.chg >= 0;
+        card.innerHTML = `
+          <div class="t-sym">${item.sym}</div>
+          <div class="t-name">${item.name}</div>
+          <div class="t-price">${formatPrice(q.price)}</div>
+          <div class="t-chg ${isUp?'up':'down'}">${isUp?'▲':'▼'} ${Math.abs(q.chgPct).toFixed(2)}%</div>`;
+      } else {
+        card.innerHTML = `<div class="t-sym">${item.sym}</div><div class="t-name">${item.name}</div><div class="t-price" style="color:var(--text3)">--</div><div class="t-chg" style="color:var(--text3)">API 限制</div>`;
+      }
+    });
+  });
+}
+
+// ── Show Chart ────────────────────────────────────────────
+async function showChart(market, sym, name, isFx=false){
+  // highlight selected
+  document.querySelectorAll('.ticker-card').forEach(c=>c.classList.remove('selected'));
+  const cardEl = document.getElementById('card-'+sym.replace(/[^a-zA-Z0-9]/g,'_'));
+  if(cardEl) cardEl.classList.add('selected');
+
+  const container = document.getElementById('chart-'+market);
+  container.innerHTML = `<div class="chart-area"><div class="loading-overlay"><span class="spinner"></span> 載入走勢資料中…</div></div>`;
+
+  const [quote, hist] = await Promise.all([fetchQuote(sym, isFx), fetchHistory(sym, isFx)]);
+
+  if(!hist || !quote){
+    container.innerHTML = `<div class="chart-area" style="padding:20px;color:var(--text2)">
+      ⚠️ 無法取得資料。可能原因：<br>
+      1. API Key 未設定或無效<br>
+      2. 免費方案每分鐘限 5 次請求（請稍後再試）<br>
+      3. 股票代號錯誤<br><br>
+      <a href="https://www.alphavantage.co/support/#api-key" target="_blank" style="color:var(--blue)">申請免費 API Key</a>
+    </div>`;
+    return;
+  }
+
+  const prices = hist.prices;
+  const labels = hist.dates.map(d=>d.slice(5)); // MM-DD
+  const lowIdx = prices.indexOf(Math.min(...prices));
+  const highIdx = prices.indexOf(Math.max(...prices));
+  const isUp = quote.chg >= 0;
+  const lineColor = isUp ? '#059669' : '#dc2626';
+  const fillColor = isUp ? 'rgba(5,150,105,.07)' : 'rgba(220,38,38,.07)';
+
+  container.innerHTML = `
+    <div class="chart-area">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">${name} <span style="font-size:13px;font-weight:400;color:var(--text2)">${sym}</span></div>
+          <div class="chart-sub">
+            現價 <strong>${formatPrice(quote.price)}</strong> &nbsp;
+            <span class="${isUp?'up':'down'}">${isUp?'▲':'▼'} ${Math.abs(quote.chgPct).toFixed(2)}%</span>
+            &nbsp;|&nbsp; 今日範圍 ${formatPrice(quote.low)} – ${formatPrice(quote.high)}
+          </div>
+        </div>
+        <div class="range-btns" id="range-btns-${market}">
+          <button class="rbtn" onclick="sliceChart('${market}','${sym}','${name}',${isFx},7)">1W</button>
+          <button class="rbtn active" onclick="sliceChart('${market}','${sym}','${name}',${isFx},30)">1M</button>
+          <button class="rbtn" onclick="sliceChart('${market}','${sym}','${name}',${isFx},90)">3M</button>
+          <button class="rbtn" onclick="sliceChart('${market}','${sym}','${name}',${isFx},999)">全部</button>
+        </div>
+      </div>
+      <div class="canvwrap"><canvas id="mainChart" role="img" aria-label="${name} 走勢圖，最低點 ${prices[lowIdx]}，最高點 ${prices[highIdx]}"></canvas></div>
+      <div class="stats-row">
+        <div class="stat"><div class="stat-label">今日開盤</div><div class="stat-val">${formatPrice(quote.open)}</div></div>
+        <div class="stat"><div class="stat-label">歷史最低 <span class="low-badge">📍</span></div><div class="stat-val down">${formatPrice(Math.min(...prices))}</div></div>
+        <div class="stat"><div class="stat-label">歷史最高</div><div class="stat-val up">${formatPrice(Math.max(...prices))}</div></div>
+        <div class="stat"><div class="stat-label">成交量</div><div class="stat-val">${quote.vol ? (quote.vol/1000000).toFixed(1)+'M' : '--'}</div></div>
+      </div>
+    </div>`;
+
+  drawChart(prices.slice(-30), labels.slice(-30), lowIdx, highIdx, lineColor, fillColor, prices);
+}
+
+function drawChart(prices, labels, globalLowIdx, globalHighIdx, lineColor, fillColor, allPrices){
+  if(chartInstance){ try{chartInstance.destroy()}catch(e){} }
+  const localLowIdx = prices.indexOf(Math.min(...prices));
+  const ctx = document.getElementById('mainChart');
+  if(!ctx) return;
+  chartInstance = new Chart(ctx, {
+    type:'line',
+    data:{
+      labels,
+      datasets:[{
+        label:'收盤價',
+        data:prices,
+        borderColor:lineColor,
+        borderWidth:1.5,
+        backgroundColor:fillColor,
+        fill:true,
+        tension:.3,
+        pointRadius:0,
+        pointHoverRadius:5,
+        pointBackgroundColor:lineColor,
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          callbacks:{
+            label:ctx=>`收盤：${formatPrice(ctx.parsed.y)}${ctx.dataIndex===localLowIdx?' 📍 最低點':''}`
+          }
+        }
+      },
+      scales:{
+        x:{grid:{display:false},ticks:{font:{size:11},color:'#888',maxTicksLimit:8,maxRotation:0}},
+        y:{position:'right',grid:{color:'rgba(128,128,128,.08)'},ticks:{font:{size:11},color:'#888',callback:v=>formatPrice(v)}}
+      },
+      // Mark low point
+      animation:{onComplete: function(){
+        const chart = this;
+        const meta = chart.getDatasetMeta(0);
+        if(!meta.data[localLowIdx]) return;
+        const pt = meta.data[localLowIdx];
+        const ctx2 = chart.ctx;
+        ctx2.save();
+        ctx2.beginPath();
+        ctx2.arc(pt.x, pt.y, 7, 0, Math.PI*2);
+        ctx2.strokeStyle='#f59e0b';ctx2.lineWidth=2.5;
+        ctx2.fillStyle='rgba(253,230,138,.4)';
+        ctx2.fill();ctx2.stroke();
+        ctx2.fillStyle='#92400e';ctx2.font='bold 10px sans-serif';ctx2.textAlign='center';
+        ctx2.fillText('最低', pt.x, pt.y-14);
+        ctx2.restore();
+      }}
+    }
+  });
+}
+
+function sliceChart(market, sym, name, isFx, days){
+  document.querySelectorAll(`#range-btns-${market} .rbtn`).forEach(b=>b.classList.remove('active'));
+  event.target.classList.add('active');
+  const h = cache[sym+'_hist'];
+  if(!h) return;
+  const q = cache[sym];
+  const n = Math.min(days, h.prices.length);
+  const prices = h.prices.slice(-n);
+  const labels = h.dates.slice(-n).map(d=>d.slice(5));
+  const lowIdx = h.prices.indexOf(Math.min(...h.prices));
+  const highIdx = h.prices.indexOf(Math.max(...h.prices));
+  const isUp = q && q.chg>=0;
+  drawChart(prices, labels, lowIdx, highIdx, isUp?'#059669':'#dc2626', isUp?'rgba(5,150,105,.07)':'rgba(220,38,38,.07)', h.prices);
+}
+
+async function doSearch(market){
+  const input = document.getElementById(market+'-search');
+  const sym = (input.value||'').trim().toUpperCase();
+  if(!sym) return;
+  input.value = '';
+  await showChart(market, sym, sym, false);
+}
+
+function formatPrice(n){
+  if(!n && n!==0) return '--';
+  if(n>=1000) return n.toLocaleString('en',{minimumFractionDigits:0,maximumFractionDigits:2});
+  return n.toFixed(2);
+}
+
+// ── Categories ────────────────────────────────────────────
+function renderCats(){
+  const pillsEl = document.getElementById('cat-pills');
+  const contentEl = document.getElementById('cat-content');
+  pillsEl.innerHTML = '';
+  categories.forEach((cat,i)=>{
+    const p = document.createElement('div');
+    p.className = 'pill'+(activeCat===i?' active':'');
+    p.innerHTML = `${cat.name} <span style="opacity:.6">(${cat.stocks.length})</span><span class="del-cat" title="刪除分類" onclick="event.stopPropagation();delCat(${i})">✕</span>`;
+    p.onclick = ()=>{ activeCat=i; renderCats(); };
+    pillsEl.appendChild(p);
+  });
+  if(activeCat!==null && categories[activeCat]){
+    const cat = categories[activeCat];
+    contentEl.innerHTML = `
+      <div class="section-label" style="margin-bottom:8px">${cat.name} — ${cat.stocks.length} 支股票</div>
+      <div class="stock-tags" id="stags"></div>
+      <div class="add-form">
+        <input id="cat-stock-in" type="text" placeholder="加入股票代號，如 2330.TW 或 AAPL" onkeydown="if(event.key==='Enter')addStock()">
+        <button class="btn primary" onclick="addStock()">加入</button>
+      </div>`;
+    const stags = document.getElementById('stags');
+    cat.stocks.forEach((s,si)=>{
+      const t = document.createElement('div');
+      t.className='stag';
+      t.innerHTML=`${s} <span class="rx" title="移除" onclick="removeStock(${si})">✕</span>`;
+      t.onclick=(e)=>{ if(e.target.className!=='rx') showChart('cat',s,s,false); };
+      stags.appendChild(t);
+    });
+    // Chart container for cat
+    if(!document.getElementById('chart-cat')){
+      const cc=document.createElement('div');cc.id='chart-cat';
+      contentEl.appendChild(cc);
+    }
+  } else {
+    contentEl.innerHTML = `<div style="color:var(--text2);font-size:13px">選擇左邊分類查看股票，或點擊「新增分類」建立新的分類。</div>`;
+  }
+}
+function delCat(i){ if(!confirm('刪除分類「'+categories[i].name+'」？')) return; categories.splice(i,1); if(activeCat===i) activeCat=null; saveCats(); renderCats(); }
+function addStock(){ const inp=document.getElementById('cat-stock-in'); const s=(inp.value||'').trim().toUpperCase(); if(!s||activeCat===null) return; if(!categories[activeCat].stocks.includes(s)) categories[activeCat].stocks.push(s); saveCats(); renderCats(); inp.value=''; }
+function removeStock(si){ if(activeCat===null) return; categories[activeCat].stocks.splice(si,1); saveCats(); renderCats(); }
+function openModal(){ document.getElementById('modal').classList.add('show'); document.getElementById('new-cat-input').focus(); }
+function closeModal(){ document.getElementById('modal').classList.remove('show'); }
+function createCat(){ const n=(document.getElementById('new-cat-input').value||'').trim(); if(!n) return; categories.push({name:n,stocks:[]}); saveCats(); closeModal(); activeCat=categories.length-1; renderCats(); document.getElementById('new-cat-input').value=''; }
+document.getElementById('modal').onclick=e=>{ if(e.target===document.getElementById('modal')) closeModal(); };
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
+</script>
+</body>
+</html>
